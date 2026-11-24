@@ -1,0 +1,113 @@
+'use strict';
+const C=LearnCore,$=id=>document.getElementById(id),KEY='lernzeit-v1';let state,mode='stopwatch',selectedDeck=null,studyMode='cards',queue=[],index=0,revealed=false,roundCorrect=0,pendingRestore=null,toastTimer;
+try{state=JSON.parse(localStorage.getItem(KEY))||C.initial();if(state.version!==1||!Array.isArray(state.sessions)||!Array.isArray(state.decks))throw Error();}catch{state=C.initial();setTimeout(()=>toast('Speicher konnte nicht gelesen werden. Bitte eine JSON-Sicherung importieren.'),300);}
+const PLANT_ART={normal:`<ellipse cx="17" cy="19" rx="11" ry="8" fill="currentColor"/><ellipse cx="32" cy="14" rx="10" ry="8" fill="currentColor"/><rect x="23" y="16" width="3" height="28" rx="1.5" fill="currentColor"/>`,bonsai:`<path d="M15 38h18l-2 7H17z" fill="#8a5a3c"/><path d="M24 38c-1-6 3-8 0-13-2-3-1-5 1-7" stroke="#6b4a32" stroke-width="3.5" fill="none" stroke-linecap="round"/><circle cx="17" cy="21" r="7" fill="#3f8a5f"/><circle cx="29" cy="14" r="8" fill="#4f9a6a"/><circle cx="35" cy="24" r="6" fill="#3f8a5f"/>`,kirsche:`<path d="M24 45V26M24 34l-8-8M24 30l9-8" stroke="#7a5238" stroke-width="3" stroke-linecap="round" fill="none"/><circle cx="24" cy="15" r="9" fill="#f6b8cf"/><circle cx="14" cy="22" r="7" fill="#f2a1c0"/><circle cx="35" cy="19" r="7.5" fill="#f6b8cf"/><circle cx="20" cy="12" r="3" fill="#fde3ec"/><circle cx="31" cy="23" r="2.5" fill="#fde3ec"/>`,sonnenblume:`<rect x="23" y="22" width="3" height="23" rx="1.5" fill="#4f9a6a"/><ellipse cx="17" cy="35" rx="6" ry="3" fill="#4f9a6a" transform="rotate(-25 17 35)"/><g fill="#f2c230"><circle cx="24" cy="5" r="4.5"/><circle cx="31" cy="8" r="4.5"/><circle cx="34" cy="15" r="4.5"/><circle cx="31" cy="22" r="4.5"/><circle cx="24" cy="25" r="4.5"/><circle cx="17" cy="22" r="4.5"/><circle cx="14" cy="15" r="4.5"/><circle cx="17" cy="8" r="4.5"/></g><circle cx="24" cy="15" r="6" fill="#6b4a32"/>`,kaktus:`<rect x="17" y="12" width="14" height="33" rx="7" fill="#4f9a6a"/><path d="M17 28h-5a3 3 0 0 1-3-3v-7a3 3 0 0 1 6 0v4h2z" fill="#4f9a6a"/><path d="M31 24h5a3 3 0 0 0 3-3v-5a3 3 0 0 0-6 0v2h-2z" fill="#4f9a6a"/><circle cx="24" cy="11" r="3.5" fill="#f08fb0"/>`,tanne:`<path d="M24 4l10 14H14z" fill="#2f7a58"/><path d="M24 12l12 16H12z" fill="#3b8a66"/><path d="M24 20l14 18H10z" fill="#2f7a58"/><rect x="22" y="38" width="4" height="7" fill="#6b4a32"/>`};
+const plantSvg=(id,size=40)=>`<svg width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" style="color:var(--green)">${PLANT_ART[id]||PLANT_ART.normal}</svg>`;
+let pickerKey=null,gardenHTML='';
+function syncGarden(plants){let changed=false;if(!Array.isArray(state.garden)){state.garden=[];changed=true;}if(!C.plantTypes.some(p=>p.id===state.plant)){state.plant='normal';changed=true;}while(state.garden.length<plants){state.garden.push(state.plant);changed=true;}if(changed)save();}
+function renderPicker(){pickerKey=state.plant;const name=C.plantTypes.find(p=>p.id===state.plant).name;$('plant-name').textContent=name;$('plant-picker').innerHTML=C.plantTypes.map(p=>`<button type="button" class="plant-option${p.id===state.plant?' selected':''}" data-plant="${p.id}" aria-pressed="${p.id===state.plant}" aria-label="${p.name}" title="${p.name}">${plantSvg(p.id,32)}</button>`).join('');$('plant-picker').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.plant=b.dataset.plant;save();renderPicker();renderStats();$('plant-picker').querySelector('.selected').focus();toast('Deine nächste Pflanze: '+C.plantTypes.find(p=>p.id===state.plant).name+'.');});}
+function renderGarden(plants,total){syncGarden(plants);if(pickerKey!==state.plant)renderPicker();const shown=Math.min(plants,7),from=plants-shown,pct=Math.round(total%1500000/15000);const html=Array.from({length:shown},(_,i)=>{const id=state.garden[from+i],name=C.plantTypes.find(p=>p.id===id)?.name||'Pflanze';return `<div class="slot grown" role="img" aria-label="${name}">${plantSvg(id,40)}</div>`;}).join('')+`<div class="slot growing" role="img" aria-label="Wächst gerade, ${pct} Prozent">${plantSvg(state.plant,26)}<small>${pct} %</small></div>`+Array.from({length:7-shown},()=>'<div class="slot empty" aria-hidden="true"></div>').join('');if(html!==gardenHTML){gardenHTML=html;$('garden-grid').innerHTML=html;}$('garden-number').textContent=plants;$('garden-unit').textContent=plants===1?'Pflanze gewachsen':'Pflanzen gewachsen';}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));dispatchEvent(new Event('lernzeit-data-changed'));$('offline-state').textContent='Lokal gespeichert';}catch{$('offline-state').textContent='Speichern nicht möglich';toast('Browser-Speicher voll oder gesperrt. Bitte jetzt eine JSON-Sicherung herunterladen.');}}
+function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),5500);}
+const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const duration=ms=>{const m=Math.floor(ms/60000);return m>=60?`${Math.floor(m/60)} Std. ${m%60} Min.`:`${m} Min.`};
+function theme(){
+ const dark=state.theme==='dark'||state.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches;
+ document.body.classList.toggle('dark',dark);
+ $('theme-label').textContent=dark?'Tagmodus':'Nachtmodus';
+ $('theme').setAttribute('aria-label',dark?'Hellmodus aktivieren':'Dunkelmodus aktivieren');
+ document.querySelector('meta[name="theme-color"]').content=dark?'#17231e':'#f6f5ef';
+}
+$('theme').onclick=()=>{state.theme=document.body.classList.contains('dark')?'light':'dark';theme();save();};
+function navigate(){
+ const buttons=[...document.querySelectorAll('.main-nav button')];
+ const page=buttons.find(button=>button.dataset.page===location.hash.slice(1))?.dataset.page||'fokus';
+ document.querySelectorAll('.page').forEach(el=>el.hidden=el.id!==page);
+ buttons.forEach(button=>{
+  const selected=button.dataset.page===page;
+  button.classList.toggle('selected',selected);
+  if(selected)button.setAttribute('aria-current','page');
+  else button.removeAttribute('aria-current');
+ });
+ if(page==='lernen')renderDecks();
+ if(page==='fortschritt')renderProgress();
+}
+document.querySelectorAll('.main-nav button').forEach(button=>button.onclick=()=>{
+ if(location.hash==='#'+button.dataset.page)window.scrollTo(0,0);
+ else location.hash=button.dataset.page;
+});
+addEventListener('hashchange',()=>{navigate();window.scrollTo(0,0);});
+function setMode(nextMode){
+ if(state.active)return;
+ mode=nextMode;
+ renderTimer();
+}
+$('mode-stopwatch').onclick=()=>setMode('stopwatch');$('mode-countdown').onclick=()=>setMode('countdown');
+function pause(){if(!state.active||state.active.start===null)return;state.active.segments=C.segments(state.active);state.active.start=null;save();renderTimer();}
+$('start').onclick=()=>{if(state.active?.start!==null&&state.active){pause();return;}if(state.active&&mode==='countdown'&&C.sum(state.active.segments)>=1500000){toast('Dein Fokusblock ist fertig. Schließe ihn ab.');return;}if(!state.active)state.active={subject:$('subject').value.trim()||'Freies Lernen',segments:[],start:null,mode};state.active.start=Date.now();save();renderTimer();};
+$('finish').onclick=()=>{if(!state.active)return;pause();const ms=C.sum(state.active.segments);if(ms>0){state.sessions.push({id:C.uid(),subject:state.active.subject,segments:state.active.segments});toast(`Gespeichert: ${ms<60000?'weniger als eine Minute':duration(ms)}. Ein guter Schritt!`);}state.active=null;save();renderTimer();renderStats();};
+function renderTimer(){
+ const active=state.active,elapsed=C.sum(C.segments(active)),running=!!active&&active.start!==null;
+ const countdown=mode==='countdown';
+ const t=Math.floor(Math.max(0,countdown?1500000-elapsed:elapsed)/1000);
+ const clock=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,'0')).join(':');
+ if($('clock').textContent!==clock)$('clock').textContent=clock;
+ const action=running?'Ⅱ Pausieren':active?'▶ Fortsetzen':'▶ Lernen starten';
+ if($('start').textContent!==action)$('start').textContent=action;
+ $('finish').disabled=!active;
+ $('subject').disabled=!!active;
+ for(const timerMode of ['stopwatch','countdown']){
+  const button=$('mode-'+timerMode);
+  const pressed=mode===timerMode;
+  button.disabled=!!active;
+  button.classList.toggle('selected',pressed);
+  if(button.getAttribute('aria-pressed')!==String(pressed))button.setAttribute('aria-pressed',String(pressed));
+ }
+ const status=running?'Läuft':active?'Pausiert':'Bereit';
+ if($('timer-status').textContent!==status)$('timer-status').textContent=status;
+ $('timer-status').classList.toggle('running',running);
+ $('clock-hint').textContent=countdown?'Verbleibende Zeit':'Verstrichene Zeit';
+ const ratio=countdown?Math.min(elapsed/1500000,1):Math.floor(elapsed/1000)%60/60;
+ $('timer-card').style.setProperty('--timer-sweep',`${ratio*360}deg`);
+ document.title=running?`${clock} · Lernzeit`:'Lernzeit';
+ if(running&&countdown&&elapsed>=1500000){
+  pause();
+  toast('25 Minuten geschafft! Schließe die Sitzung ab und gönn dir eine Pause.');
+ }
+}
+const formatToday=new Intl.DateTimeFormat('de-DE',{weekday:'long',day:'numeric',month:'long'});
+function renderStats(){
+ const days=C.daily(state.sessions,state.active),today=days[C.dayKey()]||0;
+ const total=state.sessions.reduce((sum,session)=>sum+C.sum(session.segments),0);
+ const plants=Math.floor(total/1500000),streak=C.streak(days);
+ const mastered=state.decks.flatMap(deck=>deck.cards).filter(card=>card.correct>=3).length;
+ const minutesLeft=Math.ceil((state.goal*60000-today)/60000);
+ $('date').textContent=formatToday.format(new Date());
+ $('today-time').textContent=duration(today);
+ $('goal-caption').textContent=minutesLeft>0?`Noch ${minutesLeft} Min. bis zum Tagesziel`:'Tagesziel erreicht';
+ $('goal-progress').style.width=Math.min(100,today/(state.goal*600))+'%';
+ $('streak').textContent=`${streak} ${streak===1?'Tag':'Tage'}`;
+ $('mastered').textContent=`${mastered} ${mastered===1?'Karte':'Karten'}`;
+ renderGarden(plants,total);
+ $('next-plant').textContent=`Noch ${Math.ceil((1500000-total%1500000)/60000)} Min. bis zur nächsten Pflanze`;
+ $('plant-progress').style.width=total%1500000/15000+'%';
+ const level=Math.floor(total/3600000)+1;
+ $('level').textContent=`Level ${level} · ${level<3?'Neugier':level<6?'Entdecker':'Wissensgarten'}`;
+}
+$('goal').value=state.goal;$('goal').onchange=()=>{state.goal=Number($('goal').value);save();renderStats();};
+function renderProgress(){const days=C.daily(state.sessions,state.active),total=state.sessions.reduce((n,s)=>n+C.sum(s.segments),0);$('total-time').textContent=duration(total)+' insgesamt';const week=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return {day:d,ms:days[C.dayKey(d)]||0};});const max=Math.max(1800000,...week.map(d=>d.ms));$('week').innerHTML=week.map(d=>`<div class="day"><span>${duration(d.ms)}</span><div class="bar" style="height:${Math.max(3,d.ms/max*130)}px"></div><span>${new Intl.DateTimeFormat('de-DE',{weekday:'short'}).format(d.day)}</span></div>`).join('');const badges=[['🌱','Der erste Schritt',state.sessions.length>0,'Eine Lernsitzung abschließen'],['🌻','Wurzeln schlagen',total>=3600000,'Insgesamt eine Stunde lernen'],['🌳','Dranbleiben',Object.values(days).filter(n=>n>=300000).length>=7,'An sieben Tagen je 5 Minuten lernen']];$('achievements').innerHTML=badges.map(([icon,title,done,desc])=>`<article class="card"><span class="feature-icon">${icon}</span><h3>${title}</h3><span>${done?'✓ Freigeschaltet':desc}</span></article>`).join('');$('history').innerHTML=state.sessions.length?state.sessions.slice().reverse().slice(0,50).map(s=>`<div class="history-row"><div>${escapeHTML(s.subject)}<small>${new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'short'}).format(new Date(s.segments[0]?.start||Date.now()))}</small></div><strong>${C.sum(s.segments)<60000?'< 1 Min.':duration(C.sum(s.segments))}</strong></div>`).join(''):'<p class="empty">Dein erster Lernmoment wartet auf dich. Starte deine Stoppuhr im Fokusbereich.</p>';}
+function renderDecks(){$('decks').innerHTML=state.decks.map(d=>`<article class="card deck-card"><span class="eyebrow">LERNSET · ${d.cards.length} KARTEN</span><h3 class="deck-title">${escapeHTML(d.title)}</h3><p>${d.cards.filter(c=>c.correct>=3).length} sicher · ${d.cards.filter(c=>c.due<=Date.now()).length} zur Wiederholung</p><div class="timer-actions"><button class="primary" data-learn="${d.id}">Jetzt lernen ↗</button><button class="quiet" data-download="${d.id}" aria-label="${escapeHTML(d.title)} exportieren">↓ JSON</button><button class="secondary" data-anki="${d.id}">↓ Anki</button></div></article>`).join('')||'<p>Noch keine Lernsets. Erstelle dein erstes Set.</p>';document.querySelectorAll('[data-anki]').forEach(b=>b.onclick=()=>{const d=state.decks.find(d=>d.id===b.dataset.anki);CardSRS.download(d.cards.map(c=>({q:c.question,a:c.answer,deck:d.title})),d.title);});document.querySelectorAll('[data-learn]').forEach(b=>b.onclick=()=>openStudy(b.dataset.learn));document.querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>{const d=state.decks.find(d=>d.id===b.dataset.download);download({title:d.title,notes:d.notes,cards:d.cards.map(({question,answer})=>({question,answer}))},'lernset.json');});}
+function openStudy(id){selectedDeck=state.decks.find(d=>d.id===id);studyMode=selectedDeck.cards.length?'cards':'notes';beginRound();$('study').hidden=false;$('study').scrollIntoView({behavior:'smooth',block:'start'});}
+function beginRound(){queue=selectedDeck.cards.filter(c=>c.due<=Date.now()).sort((a,b)=>a.due-b.due);index=0;roundCorrect=0;revealed=false;renderStudy();}
+$('close-study').onclick=()=>{$('study').hidden=true;};for(const [id,m] of [['cards-mode','cards'],['quiz-mode','quiz'],['notes-mode','notes']])$(id).onclick=()=>{studyMode=m;beginRound();};
+function renderStudy(){$('study-title').textContent=selectedDeck.title;for(const [id,m] of [['cards-mode','cards'],['quiz-mode','quiz'],['notes-mode','notes']])$(id).classList.toggle('selected',studyMode===m);const area=$('study-content');if(studyMode==='notes'){area.innerHTML=`<div class="notes">${escapeHTML(selectedDeck.notes||'Für dieses Set ist noch kein Lernzettel hinterlegt.')}</div>`;return;}if(!queue.length){area.innerHTML='<button class="secondary" onclick="beginRound()">Fälligkeit prüfen</button><p class="empty">Aktuell sind keine Karten fällig. Neue Karten erscheinen sofort, bewertete Karten zum geplanten Zeitpunkt. Öffne das Set später erneut.</p>';return;}if(index>=queue.length){area.innerHTML=`<div class="flashcard"><span class="feature-icon">✧</span><h2>Ein Stück weiter!</h2><p>${roundCorrect} von ${queue.length} Karten als sicher bewertet.</p><p class="small">Deine Selbsteinschätzung bestimmt die nächste Wiederholung.</p><button class="primary" id="again">Noch eine Runde</button></div>`;$('again').onclick=beginRound;renderDecks();return;}const c=queue[index];area.innerHTML=`<div class="flashcard"><span class="study-meta">Karte ${index+1} von ${queue.length} · ${c.correct>=3?'Sicher':c.reviews?'In Wiederholung':'Neu'}</span><p class="question">${escapeHTML(c.question)}</p>${studyMode==='quiz'?'<label for="quiz-answer" class="small">Deine Antwort aus dem Gedächtnis</label><textarea id="quiz-answer" class="quiz-input" rows="3" placeholder="Was fällt dir ein?"></textarea>':''}<button id="reveal" class="primary">${studyMode==='quiz'?'Mit Lösung vergleichen':'Antwort anzeigen'}</button><div id="solution" hidden><div class="answer">${escapeHTML(c.answer)}</div><p class="small">${studyMode==='quiz'?'Vergleiche ehrlich: War deine Antwort inhaltlich richtig?':'Konntest du die Antwort ohne Nachschauen erinnern?'}</p><div class="timer-actions">${CardSRS.grades.map((g,i)=>`<button class="${g==='good'?'primary':'secondary'}" data-grade="${g}">${['Nochmal','Schwer','Gut','Einfach'][i]}<small>${CardSRS.label(c.srs||CardSRS.legacy(c.due,c.reviews),g)}</small></button>`).join('')}</div></div></div>`;$('reveal').onclick=()=>{revealed=true;$('solution').hidden=false;$('reveal').hidden=true;};area.querySelectorAll('[data-grade]').forEach(b=>b.onclick=()=>rate(b.dataset.grade));}
+function rate(grade){if(!revealed)return;const c=queue[index];c.srs=CardSRS.next(c.srs||CardSRS.legacy(c.due,c.reviews),grade);c.reviews=c.srs.reviews;c.correct=grade==='again'?0:c.correct+1;c.due=c.srs.due;if(grade==='good'||grade==='easy')roundCorrect++;save();index++;revealed=false;renderStudy();renderDecks();renderStats();}
+$('new-deck').onclick=()=>{$('deck-form').reset();$('editor-error').textContent='';$('editor').showModal();};$('cancel-editor').onclick=()=>$('editor').close();$('deck-form').onsubmit=e=>{e.preventDefault();try{const lines=$('deck-cards').value.split('\n').filter(s=>s.trim());const cards=lines.map(line=>{const cut=line.indexOf('|');if(cut<1)throw Error('Bitte je Karte „Frage | Antwort“ eingeben.');return {question:line.slice(0,cut).trim(),answer:line.slice(cut+1).trim()};});if(!cards.length&&!$('deck-notes').value.trim())throw Error('Ergänze einen Lernzettel oder mindestens eine Karte.');state.decks.push(C.deck({title:$('deck-title').value,notes:$('deck-notes').value,cards}));save();renderDecks();$('editor').close();toast('Dein Lernset ist bereit.');}catch(e){$('editor-error').textContent=e.message;}};
+function download(data,name){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+$('export').onclick=()=>{const copy=JSON.parse(JSON.stringify(state));if(copy.active){copy.active.segments=C.segments(state.active);copy.active.start=null;}download({app:'lernzeit',version:1,exportedAt:new Date().toISOString(),data:copy},`lernzeit-sicherung-${C.dayKey()}.json`);};$('example').onclick=()=>download({title:'Mein Lernset',notes:'Hier steht dein Lernzettel.',cards:[{question:'Deine erste Frage?',answer:'Die passende Antwort.'}]},'lernzeit-vorlage.json');
+async function importMaterial(e){const file=e.target.files[0];if(!file)return;try{const isZip=/\.zip$/i.test(file.name);if(file.size>(isZip?10:5)*1024*1024)throw Error('Datei zu groß: ZIP maximal 10 MB, andere Dateien 5 MB.');let list;if(isZip)list=await LearnImport.zip(await file.arrayBuffer());else{const content=await file.text();if(/\.json$/i.test(file.name)){let raw;try{raw=JSON.parse(content);}catch{throw Error('Die Datei enthält kein gültiges JSON.');}if(raw.app==='lernzeit'){pendingRestore=C.validateBackup(raw);$('restore-dialog').showModal();return;}list=LearnImport.json(raw);}else if(/\.js$/i.test(file.name))list=LearnImport.contentJS(content);else if(/\.(txt|md)$/i.test(file.name)){if(!content.trim())throw Error('Diese Datei ist leer.');list=[{title:file.name.replace(/\.[^.]+$/,'').slice(0,120),notes:content,cards:[]}];}else throw Error('Bitte ZIP, content.js, JSON, TXT oder Markdown auswählen.');}if(list&&Array.isArray(list.modules)){importWorkshop(list,file.name);return;}if(!list.length)throw Error('Keine Lernsets gefunden.');if(list.length+state.decks.length>200)throw Error('Maximal 200 Lernsets.');const parsed=list.map(C.deck),before=state.decks;const known=new Set(before.map(d=>JSON.stringify([d.title,d.notes,d.cards.map(c=>[c.question,c.answer])])));const fresh=parsed.filter(d=>{const key=JSON.stringify([d.title,d.notes,d.cards.map(c=>[c.question,c.answer])]);if(known.has(key))return false;known.add(key);return true;});if(!fresh.length){toast('Diese Lernsets sind bereits gespeichert.');return;}state.decks=[...before,...fresh];try{localStorage.setItem(KEY,JSON.stringify(state));dispatchEvent(new Event('lernzeit-data-changed'));}catch{state.decks=before;throw Error('Browser-Speicher voll. Das Material wurde nicht importiert. Sichere deine Daten.');}renderDecks();renderStats();location.hash='lernen';toast(fresh.length+' Lernset(s) mit '+fresh.reduce((n,d)=>n+d.cards.length,0)+' Lern- und Übungskarten gespeichert.');}catch(err){toast('Import: '+err.message);}finally{e.target.value='';}}
+$('import').onchange=importMaterial;$('library-import').onchange=importMaterial;
+$('cancel-restore').onclick=()=>{pendingRestore=null;$('restore-dialog').close();};$('restore-dialog').addEventListener('cancel',()=>pendingRestore=null);$('confirm-restore').onclick=()=>{if(!pendingRestore)return;state=pendingRestore;pendingRestore=null;save();selectedDeck=null;$('study').hidden=true;mode='stopwatch';setMode(mode);$('goal').value=state.goal;$('subject').value='';theme();renderStats();renderDecks();renderProgress();$('restore-dialog').close();toast('Sicherung wiederhergestellt. Gesicherte Sitzungen sind abgeschlossen.');};
+addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{const next=JSON.parse(e.newValue);if(next.version!==1)return;state=next;selectedDeck=null;$('study').hidden=true;mode=state.active?.mode||mode;syncTimer();theme();renderStats();navigate();toast('Daten aus einem anderen Tab übernommen.');}catch{}}});
+function syncTimer(){if(state.active){mode=state.active.mode;$('subject').value=state.active.subject;}renderTimer();}
+theme();syncTimer();renderStats();navigate();setInterval(()=>{renderTimer();renderStats();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderTimer();renderStats();}});if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{$('offline-state').textContent='Offline-Modus nicht verfügbar';});
