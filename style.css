@@ -514,3 +514,30 @@ dialog textarea { display: block; margin-top: 5px; }
   .workshop-content .card { padding: 15px; }
   .w-question label, #w-test-form label { min-width: 0; }
 }
+/* Weekly import, agenda and Anki dialogs */
+.weekly-dialog {width:min(760px,calc(100% - 24px));max-width:100%;max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+.weekly-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
+.weekly-grid>* {min-width:0}
+.weekly-dialog :is(button,input,select,summary),#agenda-panel :is(button,input,select),.weekly-actions button,.workshop-content :is(button,select),.workshop-nav button {min-height:44px}
+.weekly-dialog input[type=file] {max-width:100%}
+.weekly-module,.weekly-review {margin-block:12px;padding:8px 12px;border:1px solid currentColor;border-radius:12px}
+.weekly-versions pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto;font-size:.86rem}
+.weekly-dialog summary,.weekly-review summary {cursor:pointer;padding-block:10px}
+.weekly-dialog [role=alert],#agenda-message {color:var(--ink);font-weight:700}
+.weekly-check {display:flex;align-items:center;min-height:44px;gap:8px}
+.weekly-check input[type=checkbox] {width:22px;min-height:22px;margin:0}
+.weekly-check[hidden] {display:none}
+.weekly-actions,#agenda-panel {margin-block:12px}
+#agenda-panel fieldset {border:0;padding:0;margin:8px 0}
+.agenda-weekdays,.agenda-tasks article {display:flex;gap:12px;flex-wrap:wrap}
+.agenda-tasks article {align-items:center;justify-content:space-between;border-top:1px solid currentColor;padding-block:12px;overflow-wrap:anywhere}
+.agenda-tasks article p {margin:0}
+#week-learning-tools {margin-block:0 12px}
+#week-learning-tools select {max-width:100%}
+.main-nav button,.calendar-toolbar button,.calendar-options button,.calendar-date,.calendar-event,.exam-actions button,.file-button {min-height:44px}
+
+#week-learning-tools .timer-actions > label {min-width:0;max-width:100%;flex:1 1 175px}
+#week-learning-tools select, #agenda-panel select {width:100%;min-width:0;max-width:100%}
+#week-learning-tools, .workshop-content, .weekly-grid label {min-width:0;overflow-wrap:anywhere}
+.weekly-dialog summary, .weekly-review summary, .agenda-weekdays label, .weekly-check {min-width:44px;min-height:44px}
+#agenda-panel [aria-pressed=true] {outline:2px solid var(--green)}
